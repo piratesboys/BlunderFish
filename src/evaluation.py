@@ -12,7 +12,6 @@ from pst import (
     get_pst_index
 )
 
-# Mauvaises valeurs matérielles
 PIECE_VALUES = {
     "P": 900,
     "N": 10,
@@ -22,6 +21,7 @@ PIECE_VALUES = {
     "K": 1000
 }
 
+
 PST = {
     "P": PAWN_PST,
     "N": KNIGHT_PST,
@@ -30,8 +30,7 @@ PST = {
     "Q": QUEEN_PST
 }
 
-
-def is_endgame(board):
+def is_endgame(board: chess.Board) -> bool:
 
     queens = (
         len(board.pieces(chess.QUEEN, chess.WHITE)) +
@@ -45,20 +44,101 @@ def is_endgame(board):
 
     return queens == 0 or (queens <= 1 and rooks <= 2)
 
+def evaluate_bad_behaviors(
+    board: chess.Board,
+    engine_color: chess.Color
+) -> int:
 
-def evaluate(board: chess.Board) -> int:
-    """
-    Évaluation matérielle et positionnelle.
-    Score du point de vue des Blancs.
-    """
+    score = 0
+
+    for square, piece in board.piece_map().items():
+
+        if piece.piece_type != chess.PAWN:
+            continue
+
+        rank = chess.square_rank(square)
+
+        if piece.color == chess.WHITE:
+            distance = 7 - rank
+        else:
+            distance = rank
+
+        penalty = (8 - distance) * 100
+
+        if piece.color == engine_color:
+            score -= penalty
+        else:
+            score += penalty
 
     if board.is_checkmate():
-        return -100000 if board.turn == chess.WHITE else 100000
+
+        if board.turn == engine_color:
+            score -= 100000
+
+        else:
+            score += 100000
+
+    return score
+
+CAPTURE_PENALTY = 150
+FORCED_SACRIFICE_BONUS = 5000
+
+
+def evaluate_captures(
+    board: chess.Board,
+    engine_color: chess.Color
+) -> int:
+
+    score = 0
+
+    if not board.move_stack:
+        return 0
+
+    move = board.peek()
+
+    if board.is_capture(move):
+
+        if board.turn == engine_color:
+            score += CAPTURE_PENALTY
+        else:
+            score -= CAPTURE_PENALTY
+
+    for square, piece in board.piece_map().items():
+
+        if piece.color != engine_color:
+            continue
+
+        attackers = board.attackers(
+            not engine_color,
+            square
+        )
+
+        if attackers:
+
+            piece_value = PIECE_VALUES[piece.symbol().upper()]
+
+            score -= FORCED_SACRIFICE_BONUS + piece_value
+
+    return score
+
+
+def evaluate(
+    board: chess.Board,
+    engine_color: chess.Color
+) -> int:
+
+    if board.is_checkmate():
+
+        if board.turn == engine_color:
+            return -100000
+
+        return 100000
 
     if board.is_stalemate() or board.is_insufficient_material():
         return 0
 
     score = 0
+
     endgame = is_endgame(board)
 
     for square, piece_obj in board.piece_map().items():
@@ -67,12 +147,15 @@ def evaluate(board: chess.Board) -> int:
         color = piece_obj.color
 
         if piece == "K":
+
             table = (
                 KING_ENDGAME_PST
                 if endgame
                 else KING_MIDDLEGAME_PST
             )
+
         else:
+
             table = PST[piece]
 
         index = get_pst_index(square, color)
@@ -83,5 +166,10 @@ def evaluate(board: chess.Board) -> int:
             score += value
         else:
             score -= value
+
+    score += evaluate_bad_behaviors(board, chess.WHITE)
+
+    if engine_color == chess.BLACK:
+        score = -score
 
     return score
