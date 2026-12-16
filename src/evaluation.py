@@ -167,7 +167,7 @@ def evaluate(
         else:
             score -= value
 
-    score += evaluate_bad_behaviors(board, chess.WHITE)
+    score += evaluate_bad_behaviors(board, engine_color)
 
     if engine_color == chess.BLACK:
         score = -score
